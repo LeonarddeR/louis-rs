@@ -464,6 +464,28 @@ mod tests {
     }
 
     #[test]
+    fn the_undefined_rule_applies_only_forward() {
+        let table = "space \\s 0\nlowercase a 1\nlowercase b 12\nundefined 35\n";
+        let default = TranslationOptions::default();
+        let no_undefined = TranslationOptions::default()
+            .with_modes([TranslationMode::NoUndefined].into_iter().collect());
+        let translate = |direction, input, options: &TranslationOptions| {
+            Translator::from_table_source(table, direction)
+                .unwrap()
+                .translate_with_options(input, options)
+                .output()
+                .to_string()
+        };
+        assert_eq!(
+            translate(Direction::Backward, "⠁⣿⠃", &default),
+            r"a\12345678/b"
+        );
+        assert_eq!(translate(Direction::Backward, "⠁⣿⠃", &no_undefined), "ab");
+        assert_eq!(translate(Direction::Forward, "a€b", &default), "⠁⠔⠃");
+        assert_eq!(translate(Direction::Forward, "a€b", &no_undefined), "⠁⠔⠃");
+    }
+
+    #[test]
     fn a_table_error_says_what_and_where() {
         let error =
             Translator::from_table_source("letter a 1\nfoo b 2\nbar c 3\n", Direction::Forward)

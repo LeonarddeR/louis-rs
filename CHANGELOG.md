@@ -132,6 +132,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   variable matched nothing.
 - `louis trace` prints the attributes of a `match` rule in match syntax,
   `%[_~]`, not in the multipass letters without brackets (`s~`).
+- A table's `undefined` rule only applies to forward translation, as in
+  liblouis. Back-translating a cell the table does not define put the
+  rule's dots into the text, even with `noUndefined`; it now gets the
+  `\12345678/` escape, or nothing with `noUndefined`.
 
 ## [0.3.1] - 2026-11-11
 

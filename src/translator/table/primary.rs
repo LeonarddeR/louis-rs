@@ -794,7 +794,9 @@ impl PrimaryTable {
         for rule in rules {
             match &rule.rule {
                 Rule::Undefined { dots } => {
-                    builder.undefined = Some(dots.to_string());
+                    if direction == Direction::Forward {
+                        builder.undefined = Some(dots.to_string());
+                    }
                 }
                 Rule::Space {
                     character, dots, ..
