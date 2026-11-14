@@ -12,7 +12,7 @@ pub use table::display::DisplayTable;
 pub use translation::{ResolvedTranslation, TranslationStage};
 pub use trie::ClassConstraints;
 
-use crate::parser::{AnchoredRule, Braille, Rule};
+use crate::parser::{AnchoredRule, Braille, BrailleChars, Rule};
 
 mod beg_word;
 mod context_pattern;
@@ -114,6 +114,14 @@ impl CharacterDefinition {
     fn insert(&mut self, from: char, to: &str) {
         // first rule wins, as in liblouis
         self.0.entry(from).or_insert(to.to_string());
+    }
+
+    /// Defines the cell of `dots` as `character`, if `dots` are one cell
+    fn insert_cell(&mut self, dots: &BrailleChars, character: char) {
+        if dots.len() == 1 {
+            let cell = dots.iter().next().unwrap().to_unicode();
+            self.insert(cell, &character.to_string());
+        }
     }
 
     pub fn get(&self, from: &char) -> Option<&String> {

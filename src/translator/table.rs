@@ -10,6 +10,7 @@ use crate::{
 #[derive(Debug, Default)]
 pub struct TableContext {
     character_definitions: CharacterDefinition,
+    cell_definitions: CharacterDefinition,
     character_classes: CharacterClasses,
     dots_classes: CharacterClasses,
     swap_classes: SwapClasses,
@@ -24,6 +25,7 @@ impl TableContext {
     ) -> Self {
         Self {
             character_definitions: CharacterDefinition::default(),
+            cell_definitions: CharacterDefinition::default(),
             character_classes,
             dots_classes,
             swap_classes,
@@ -32,6 +34,12 @@ impl TableContext {
 
     pub fn character_definitions(&self) -> &CharacterDefinition {
         &self.character_definitions
+    }
+
+    /// The character of each cell: the first character definition with that cell as its only
+    /// cell
+    pub fn cell_definitions(&self) -> &CharacterDefinition {
+        &self.cell_definitions
     }
 
     pub fn character_classes(&self) -> &CharacterClasses {
@@ -48,6 +56,7 @@ impl TableContext {
 
     pub fn compile(rules: &[AnchoredRule]) -> Result<TableContext, CompileError> {
         let mut character_definitions = CharacterDefinition::new();
+        let mut cell_definitions = CharacterDefinition::new();
         let mut character_classes = CharacterClasses::default();
         let mut dots_classes = CharacterClasses::default();
         let mut swap_classes = SwapClasses::default();
@@ -64,6 +73,7 @@ impl TableContext {
                     character, dots, ..
                 } => {
                     character_definitions.insert(*character, &dots.to_string());
+                    cell_definitions.insert_cell(dots, *character);
                     character_classes.insert(CharacterClass::Space, *character);
                     dots_classes.insert_dots(CharacterClass::Space, dots);
                 }
@@ -71,6 +81,7 @@ impl TableContext {
                     character, dots, ..
                 } => {
                     character_definitions.insert(*character, &dots.to_string());
+                    cell_definitions.insert_cell(dots, *character);
                     character_classes.insert(CharacterClass::Punctuation, *character);
                     dots_classes.insert_dots(CharacterClass::Punctuation, dots);
                 }
@@ -78,6 +89,7 @@ impl TableContext {
                     character, dots, ..
                 } => {
                     character_definitions.insert(*character, &dots.to_string());
+                    cell_definitions.insert_cell(dots, *character);
                     character_classes.insert(CharacterClass::Digit, *character);
                     dots_classes.insert_dots(CharacterClass::Digit, dots);
                 }
@@ -92,6 +104,7 @@ impl TableContext {
                     character, dots, ..
                 } => {
                     character_definitions.insert(*character, &dots.to_string());
+                    cell_definitions.insert_cell(dots, *character);
                     character_classes.insert(CharacterClass::Letter, *character);
                     dots_classes.insert_dots(CharacterClass::Letter, dots);
                 }
@@ -99,6 +112,7 @@ impl TableContext {
                     character, dots, ..
                 } => {
                     character_definitions.insert(*character, &dots.to_string());
+                    cell_definitions.insert_cell(dots, *character);
                     character_classes.insert(CharacterClass::Lowercase, *character);
                     character_classes.insert(CharacterClass::Letter, *character);
                     dots_classes.insert_dots(CharacterClass::Lowercase, dots);
@@ -108,6 +122,7 @@ impl TableContext {
                     character, dots, ..
                 } => {
                     character_definitions.insert(*character, &dots.to_string());
+                    cell_definitions.insert_cell(dots, *character);
                     character_classes.insert(CharacterClass::Uppercase, *character);
                     character_classes.insert(CharacterClass::Letter, *character);
                     dots_classes.insert_dots(CharacterClass::Uppercase, dots);
@@ -117,6 +132,7 @@ impl TableContext {
                     character, dots, ..
                 } => {
                     character_definitions.insert(*character, &dots.to_string());
+                    cell_definitions.insert_cell(dots, *character);
                     character_classes.insert(CharacterClass::Sign, *character);
                     dots_classes.insert_dots(CharacterClass::Sign, dots);
                 }
@@ -124,6 +140,7 @@ impl TableContext {
                     character, dots, ..
                 } => {
                     character_definitions.insert(*character, &dots.to_string());
+                    cell_definitions.insert_cell(dots, *character);
                     character_classes.insert(CharacterClass::Math, *character);
                     dots_classes.insert_dots(CharacterClass::Math, dots);
                 }
@@ -131,6 +148,7 @@ impl TableContext {
                     character, dots, ..
                 } => {
                     character_definitions.insert(*character, &dots.to_string());
+                    cell_definitions.insert_cell(dots, *character);
                     // FIXME: In what character class is the hyphen (if any)?
                     character_classes.insert(CharacterClass::Punctuation, *character);
                     dots_classes.insert_dots(CharacterClass::Punctuation, dots);
@@ -140,6 +158,13 @@ impl TableContext {
                     // FIXME: In what character class is the decimal point (if any)?
                     character_classes.insert(CharacterClass::Punctuation, *character);
                     dots_classes.insert_dots(CharacterClass::Punctuation, dots);
+                }
+                Rule::Grouping {
+                    chars, left, right, ..
+                } => {
+                    for (cell, character) in [left, right].into_iter().zip(chars.chars()) {
+                        cell_definitions.insert(cell.to_unicode(), &character.to_string());
+                    }
                 }
                 _ => (),
             }
@@ -271,6 +296,7 @@ impl TableContext {
         }
         Ok(TableContext {
             character_definitions,
+            cell_definitions,
             character_classes,
             dots_classes,
             swap_classes,

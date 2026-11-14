@@ -136,6 +136,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
   liblouis. Back-translating a cell the table does not define put the
   rule's dots into the text, even with `noUndefined`; it now gets the
   `\12345678/` escape, or nothing with `noUndefined`.
+- When back-translating, the cells a `context` rule's `*` copies are
+  written as the characters they are defined as, as in liblouis, instead
+  of ending up in the text as braille. A cell without a definition gets
+  the `\12345678/` escape, or nothing with `noUndefined`. Forward, a
+  copied character without a definition now gets the `undefined` rule or
+  the escape, like any other undefined character, instead of staying as
+  it is.
 
 ## [0.3.1] - 2026-11-11
 

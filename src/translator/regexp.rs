@@ -20,7 +20,7 @@ use character_set::CharacterSet;
 use smallvec::SmallVec;
 
 use crate::translator::{
-    CharacterDefinition, ResolvedTranslation,
+    ResolvedTranslation,
     effect::Environment,
     translation::{Resolve, Translation},
 };
@@ -635,10 +635,10 @@ impl CompiledRegexp {
     }
 
     /// [`find_anchored`](CompiledRegexp::find_anchored) for tests: not at the start of the
-    /// input, and without character definitions
+    /// input, and copying each character as it is
     #[cfg(test)]
     pub fn find(&self, input: &str, env: &Environment) -> Option<ResolvedTranslation> {
-        self.find_anchored(input, env, false, &CharacterDefinition::default())
+        self.find_anchored(input, env, false, &|c: char| c.to_string())
     }
 
     /// If the input matches the regular expression in the given environment return the associated
@@ -646,14 +646,13 @@ impl CompiledRegexp {
     ///
     /// `at_start` tells the VM whether this call's `input` begins at the true beginning of the
     /// original string being translated (see [`Regexp::StartAnchor`]), and
-    /// `fallback_definitions` are the table's character definitions, for a `TranslateCapture`
-    /// in the translation.
+    /// `translate_char` writes one character of a `TranslateCapture` in the translation.
     pub fn find_anchored(
         &self,
         input: &str,
         env: &Environment,
         at_start: bool,
-        fallback_definitions: &CharacterDefinition,
+        translate_char: &dyn Fn(char) -> String,
     ) -> Option<ResolvedTranslation> {
         let mut current_threads = ThreadList::new(self.instructions.len());
         let mut next_threads = ThreadList::new(self.instructions.len());
@@ -797,12 +796,9 @@ impl CompiledRegexp {
 
         matched.map(|(captured, consumed, length, index)| {
             let captured = &input[captured];
-            self.translations[index].clone().resolve(
-                captured,
-                consumed,
-                length,
-                fallback_definitions,
-            )
+            self.translations[index]
+                .clone()
+                .resolve(captured, consumed, length, translate_char)
         })
     }
 }

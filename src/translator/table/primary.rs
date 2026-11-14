@@ -192,10 +192,8 @@ impl CharacterTranslation {
 #[derive(Debug)]
 pub struct PrimaryTable {
     undefined: Option<String>,
-    /// Fallback character definitions that are used as a last resort to translate unknown
-    /// characters to their hex representation. Also lent to the `context` rules, whose `*`
-    /// translates the characters between `[` and `]` by them
-    fallback_definitions: CharacterDefinition,
+    /// Forward the dots of each character, backward the character of each cell
+    definitions: CharacterDefinition,
     /// A mapping of characters and their respective [`ResolvedTranslation`]
     character_translations: CharacterTranslation,
     /// A prefix tree that contains all the translation rules and their
@@ -533,7 +531,10 @@ impl PrimaryTableBuilder {
             undefined: self.undefined,
             character_translations: self.character_translations,
             direction,
-            fallback_definitions: ctx.character_definitions().clone(),
+            definitions: match direction {
+                Direction::Forward => ctx.character_definitions().clone(),
+                Direction::Backward => ctx.cell_definitions().clone(),
+            },
             trie: self.trie,
             comp6_trie: self.comp6_trie,
             nocross_trie: self.nocross_trie,
@@ -1880,19 +1881,13 @@ impl PrimaryTable {
                     );
                 }
                 Rule::Context { test, action, .. } => {
-                    // Forward, `*` translates the characters between `[` and `]` by their
-                    // character definitions
-                    let capture_target = match direction {
-                        Direction::Forward => TranslationTarget::TranslateCapture,
-                        Direction::Backward => TranslationTarget::Capture,
-                    };
                     builder.context_patterns.insert(
                         test,
                         action,
                         rule,
                         TranslationStage::Main,
                         ctx,
-                        &capture_target,
+                        &TranslationTarget::TranslateCapture,
                     )?;
                 }
                 Rule::IncludeHyphenation { table, .. } => {
@@ -2244,9 +2239,16 @@ impl PrimaryTable {
         preceding: &str,
         env: &Environment,
         at_start: bool,
+        options: &TranslationOptions,
     ) -> (Vec<ResolvedTranslation>, Vec<ResolvedTranslation>) {
+        let translate_char = |c: char| {
+            self.definitions
+                .get(&c)
+                .cloned()
+                .unwrap_or_else(|| self.handle_undefined_char(c, options))
+        };
         self.context_patterns
-            .find(input, preceding, env, at_start, &self.fallback_definitions)
+            .find(input, preceding, env, at_start, &translate_char)
             .into_iter()
             .partition(|t| t.offset() == 0)
     }
@@ -2381,8 +2383,13 @@ impl PrimaryTable {
             // then search for context patterns, their look-behind checked backwards from the
             // cursor like `pre`. Those with text before the brackets have an offset. Split
             // those off.
-            let (context_candidates, context_delayed) =
-                self.context_candidates(chars.as_str(), reversed_preceding, &env, at_start);
+            let (context_candidates, context_delayed) = self.context_candidates(
+                chars.as_str(),
+                reversed_preceding,
+                &env,
+                at_start,
+                options,
+            );
             delayed_translations.extend(context_delayed);
             // merge the candidates from the context patters with the candidates from the plain translations
             candidates.extend(context_candidates);
@@ -2557,32 +2564,21 @@ impl PrimaryTable {
             } else if let Some(next_char) = chars.next() {
                 char_pos += 1;
                 // no translation rule found
-                if let Some(translation) = self.character_translations.get(&next_char) {
-                    translations.push(translation.clone());
-                    delayed_translations = self.update_offsets(delayed_translations, 1);
-                } else if let Some(ref replacement) = self.undefined {
-                    // there is a rule for undefined characters
-                    let translation = ResolvedTranslation::new(
-                        &next_char.to_string(),
-                        replacement,
-                        1,
-                        TranslationStage::Main,
-                        None, // FIXME: add the undefined rule here
-                    );
-                    translations.push(translation);
-                    delayed_translations = self.update_offsets(delayed_translations, 1);
-                } else {
-                    // otherwise handle it as a undefined character
-                    let translation = ResolvedTranslation::new(
-                        &next_char.to_string(),
-                        &self.handle_undefined_char(next_char, options),
-                        1,
-                        TranslationStage::Main,
-                        None,
-                    );
-                    translations.push(translation);
-                    delayed_translations = self.update_offsets(delayed_translations, 1);
-                }
+                let translation = self
+                    .character_translations
+                    .get(&next_char)
+                    .cloned()
+                    .unwrap_or_else(|| {
+                        ResolvedTranslation::new(
+                            &next_char.to_string(),
+                            &self.handle_undefined_char(next_char, options),
+                            1,
+                            TranslationStage::Main,
+                            None, // FIXME: add the undefined rule here
+                        )
+                    });
+                translations.push(translation);
+                delayed_translations = self.update_offsets(delayed_translations, 1);
             } else {
                 // the chars iterator is exhausted — slot `n` translations were
                 // already emitted by the translations_at call at the top of this
@@ -2772,7 +2768,12 @@ impl PrimaryTable {
         end
     }
 
+    /// The output for a character no rule translates: the `undefined` rule's dots, else an
+    /// escape
     fn handle_undefined_char(&self, ch: char, options: &TranslationOptions) -> String {
+        if let Some(dots) = &self.undefined {
+            return dots.clone();
+        }
         if options.modes().contains(TranslationMode::NoUndefined) {
             // the caller asked for undefined input to be dropped
             return String::new();
@@ -2792,7 +2793,7 @@ impl PrimaryTable {
         escape
             .chars()
             .map(|c| {
-                if let Some(t) = self.fallback_definitions.get(&c) {
+                if let Some(t) = self.definitions.get(&c) {
                     t.clone()
                 } else {
                     fallback(c).to_string()

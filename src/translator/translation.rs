@@ -3,7 +3,7 @@ use std::cmp::Reverse;
 use crate::{
     Direction,
     parser::{AnchoredRule, HasNocross, HasPrecedence, Precedence, Rule},
-    translator::{CharacterDefinition, effect::Effect, regexp::CharacterRange, swap::Swapper},
+    translator::{effect::Effect, regexp::CharacterRange, swap::Swapper},
 };
 
 /// A translation can have multiple stages.
@@ -55,8 +55,7 @@ pub enum TranslationTarget {
     Capture,
     /// Translate to the result of a capture but also apply the mapping defined in the [`Swapper`]
     Swap(Swapper),
-    /// Translate the captured characters one by one by their character definitions, without
-    /// any other rule or indicator
+    /// Translate the captured characters one by one, without any rule or indicator
     TranslateCapture,
 }
 
@@ -73,24 +72,14 @@ impl std::fmt::Display for TranslationTarget {
 }
 
 impl TranslationTarget {
-    pub fn resolve(self, captured: &str, fallback_definitions: &CharacterDefinition) -> Self {
+    pub fn resolve(self, captured: &str, translate_char: &dyn Fn(char) -> String) -> Self {
         match self {
             TranslationTarget::Literal(_) => self,
             TranslationTarget::Capture => TranslationTarget::Literal(captured.to_string()),
             TranslationTarget::Swap(swapper) => TranslationTarget::Literal(swapper.swap(captured)),
-            // FIXME: a character without a definition stays as it is, where liblouis's
-            // putCharacter uses the `undefined` rule or the `\x…/` escape
-            TranslationTarget::TranslateCapture => TranslationTarget::Literal(
-                captured
-                    .chars()
-                    .map(|c| {
-                        fallback_definitions
-                            .get(&c)
-                            .cloned()
-                            .unwrap_or_else(|| c.to_string())
-                    })
-                    .collect(),
-            ),
+            TranslationTarget::TranslateCapture => {
+                TranslationTarget::Literal(captured.chars().map(translate_char).collect())
+            }
         }
     }
 }
@@ -107,14 +96,13 @@ impl std::fmt::Display for TranslationTargets {
 }
 
 pub trait Resolve {
-    /// `fallback_definitions` are the table's character definitions, for
-    /// [`TranslationTarget::TranslateCapture`]
+    /// `translate_char` writes one character of a [`TranslationTarget::TranslateCapture`]
     fn resolve(
         self,
         captured: &str,
         consumed: CharacterRange,
         weight: usize,
-        fallback_definitions: &CharacterDefinition,
+        translate_char: &dyn Fn(char) -> String,
     ) -> ResolvedTranslation;
 }
 
@@ -148,13 +136,13 @@ impl Resolve for UnresolvedTranslation {
         captured: &str,
         consumed: CharacterRange,
         weight: usize,
-        fallback_definitions: &CharacterDefinition,
+        translate_char: &dyn Fn(char) -> String,
     ) -> ResolvedTranslation {
         let resolved: String = self
             .output
             .iter()
             .cloned()
-            .map(|t| t.resolve(captured, fallback_definitions))
+            .map(|t| t.resolve(captured, translate_char))
             .map(|t| t.to_string())
             .collect();
         ResolvedTranslation {
@@ -188,7 +176,7 @@ impl Resolve for Translation {
         captured: &str,
         consumed: CharacterRange,
         weight: usize,
-        fallback_definitions: &CharacterDefinition,
+        translate_char: &dyn Fn(char) -> String,
     ) -> ResolvedTranslation {
         match self {
             Translation::Resolved(translation) => translation
@@ -196,7 +184,7 @@ impl Resolve for Translation {
                 .with_length(consumed.len())
                 .with_offset(consumed.start),
             Translation::Unresolved(unresolved) => {
-                unresolved.resolve(captured, consumed, weight, fallback_definitions)
+                unresolved.resolve(captured, consumed, weight, translate_char)
             }
         }
     }
@@ -486,16 +474,14 @@ mod tests {
     #[test]
     fn resolve_literal() {
         assert_eq!(
-            TranslationTarget::Literal("foo".to_string())
-                .resolve("bar", &CharacterDefinition::default()),
+            TranslationTarget::Literal("foo".to_string()).resolve("bar", &|c: char| c.to_string()),
             TranslationTarget::Literal("foo".to_string())
         );
     }
 
     #[test]
     fn resolve_capture() {
-        let resolved =
-            TranslationTarget::Capture.resolve("CAPTURED", &CharacterDefinition::default());
+        let resolved = TranslationTarget::Capture.resolve("CAPTURED", &|c: char| c.to_string());
         assert_eq!(resolved, TranslationTarget::Literal("CAPTURED".to_string()));
     }
 
@@ -503,20 +489,15 @@ mod tests {
     fn resolve_swap() {
         let swapper = Swapper::new(&[('a', "A"), ('b', "B"), ('c', "C")]);
 
-        let resolved =
-            TranslationTarget::Swap(swapper).resolve("abc", &CharacterDefinition::default());
+        let resolved = TranslationTarget::Swap(swapper).resolve("abc", &|c: char| c.to_string());
         assert_eq!(resolved, TranslationTarget::Literal("ABC".to_string()));
     }
 
     #[test]
     fn resolve_translate_capture() {
-        let mut definitions = CharacterDefinition::new();
-        definitions.insert('a', "⠁");
-        definitions.insert('b', "⠃");
-
-        let resolved = TranslationTarget::TranslateCapture.resolve("abc", &definitions);
-        // `c` has no definition and stays as it is
-        assert_eq!(resolved, TranslationTarget::Literal("⠁⠃c".to_string()));
+        let resolved = TranslationTarget::TranslateCapture
+            .resolve("abc", &|c: char| c.to_uppercase().collect());
+        assert_eq!(resolved, TranslationTarget::Literal("ABC".to_string()));
     }
 
     #[test]
@@ -527,7 +508,7 @@ mod tests {
             &[],
             None,
         );
-        let result = translation.resolve("", 0..0, 0, &CharacterDefinition::default());
+        let result = translation.resolve("", 0..0, 0, &|c: char| c.to_string());
 
         assert_eq!(result.input(), "");
         assert_eq!(result.output(), "");
@@ -541,7 +522,7 @@ mod tests {
             &[],
             None,
         );
-        let result = translation.resolve("captured", 0..8, 0, &CharacterDefinition::default());
+        let result = translation.resolve("captured", 0..8, 0, &|c: char| c.to_string());
 
         assert_eq!(result.input(), "captured");
         assert_eq!(result.output(), "captured");
@@ -559,7 +540,7 @@ mod tests {
             &[],
             None,
         );
-        let result = translation.resolve("MIDDLE", 0..8, 0, &CharacterDefinition::default());
+        let result = translation.resolve("MIDDLE", 0..8, 0, &|c: char| c.to_string());
 
         assert_eq!(result.input(), "MIDDLE");
         assert_eq!(result.output(), "<MIDDLE>");
@@ -579,7 +560,7 @@ mod tests {
             &[],
             None,
         );
-        let result = translation.resolve("xyz", 0..8, 0, &CharacterDefinition::default());
+        let result = translation.resolve("xyz", 0..8, 0, &|c: char| c.to_string());
 
         assert_eq!(result.input(), "xyz");
         // like liblouis's swapReplace, a character the swap class lacks is dropped
@@ -598,7 +579,7 @@ mod tests {
             &[],
             None,
         );
-        let result = translation.resolve("café🚀🚀", 0..6, 0, &CharacterDefinition::default());
+        let result = translation.resolve("café🚀🚀", 0..6, 0, &|c: char| c.to_string());
 
         assert_eq!(result.input(), "café🚀🚀");
         assert_eq!(result.length(), 6);

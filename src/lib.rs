@@ -486,6 +486,51 @@ mod tests {
     }
 
     #[test]
+    fn a_context_rule_writes_the_cells_it_copies_by_their_definitions() {
+        let table = "space \\s 0\nlowercase a 1\nlowercase b 12\npunctuation , 2\n\
+                     attribute latin ab\nnofor context [@6] #5=1\nnofor context #5=1[!%latin] *#5=0\n";
+        let no_undefined = TranslationOptions::default()
+            .with_modes([TranslationMode::NoUndefined].into_iter().collect());
+        let translate = |table: &str, input, options: &TranslationOptions| {
+            Translator::from_table_source(table, Direction::Backward)
+                .unwrap()
+                .translate_with_options(input, options)
+                .output()
+                .to_string()
+        };
+        let default = TranslationOptions::default();
+        assert_eq!(translate(table, "⠠⠂⠁", &default), ",a");
+        assert_eq!(translate(table, "⠠⢂⠁", &default), r"\28/a");
+        assert_eq!(translate(table, "⠠⢂⠁", &no_undefined), "a");
+        let noback = format!("{table}noback sign \\x2802 2\n");
+        assert_eq!(translate(&noback, "⠠⠂", &default), ",");
+        let twice = format!("{table}punctuation . 2\n");
+        assert_eq!(translate(&twice, "⠠⠂", &default), ",");
+        let grouping = format!("{table}grouping parens () 5,25\n");
+        assert_eq!(translate(&grouping, "⠠⠐⠠⠒", &default), "()");
+    }
+
+    #[test]
+    fn a_context_rule_copies_an_undefined_character_like_the_main_loop() {
+        let table = "space \\s 0\nlowercase a 1\n";
+        let copying = format!("{table}noback context [\"€\"] *\n");
+        let no_undefined = TranslationOptions::default()
+            .with_modes([TranslationMode::NoUndefined].into_iter().collect());
+        let translate = |table: &str, options: &TranslationOptions| {
+            Translator::from_table_source(table, Direction::Forward)
+                .unwrap()
+                .translate_with_options("a€a", options)
+                .output()
+                .to_string()
+        };
+        for options in [TranslationOptions::default(), no_undefined] {
+            assert_eq!(translate(&copying, &options), translate(table, &options));
+        }
+        let with_rule = format!("{copying}undefined 35\n");
+        assert_eq!(translate(&with_rule, &TranslationOptions::default()), "⠁⠔⠁");
+    }
+
+    #[test]
     fn a_table_error_says_what_and_where() {
         let error =
             Translator::from_table_source("letter a 1\nfoo b 2\nbar c 3\n", Direction::Forward)

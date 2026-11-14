@@ -34,8 +34,8 @@ Backward (braille to text) runs the same stages in reverse order, the display ta
    definition order. `include`s are expanded as the files are read, and hyphenation
    dictionaries are parsed into a rule too, so nothing after parsing touches the filesystem.
 2. **`TableContext`** (`translator/table.rs`): a first pass over all the rules collects what
-   other rules need to look up: the character definitions (character to dots), the
-   character classes (`letter`, `digit`, custom `attribute`s, ...), the same classes over
+   other rules need to look up: the character definitions (character to dots, and cell to
+   character for the single-cell ones), the character classes (`letter`, `digit`, custom `attribute`s, ...), the same classes over
    dots for backward translation, and the swap classes.
 3. **`TranslationPipeline`** (`translator/pipeline.rs`): drops the rules that are not for
    this direction (`nofor`, `noback`), sorts the rest into stages by opcode, and compiles
@@ -89,7 +89,8 @@ reaches into it.
 4. picks the best candidate by **`Rank`** (`translation.rs`, ADR-0016), applies it, records
    its **effects** (a `context` rule's variables, `effect.rs`) and moves past the input it
    consumed. If nothing matches, the character's own definition applies, and failing that
-   the `undefined` rule or an escape spelling out the character's code.
+   the `undefined` rule (forward only) or an escape spelling out the character's code. A
+   `context` rule's `*` writes each character it copies the same way.
 
 **After the loop**, the **rewriters** (`indication.rs`, `Rewriters`) rewrite the chosen
 translations where the result depends on which rule was chosen: the `nocontractsign` and

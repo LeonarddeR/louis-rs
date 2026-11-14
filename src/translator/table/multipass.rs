@@ -1,10 +1,10 @@
 use std::collections::HashSet;
 
+use crate::translator::ResolvedTranslation;
 use crate::translator::context_pattern::{ContextPatterns, ContextPatternsBuilder};
 use crate::translator::effect::Environment;
 use crate::translator::table::TableContext;
 use crate::translator::translation::{TranslationSubset, TranslationTarget};
-use crate::translator::{CharacterDefinition, ResolvedTranslation};
 use crate::{
     Direction,
     parser::{AnchoredRule, Rule, in_definition_order},
@@ -86,13 +86,7 @@ impl MultipassTable {
         at_start: bool,
     ) -> (Vec<ResolvedTranslation>, Vec<ResolvedTranslation>) {
         self.patterns
-            .find(
-                input,
-                preceding,
-                env,
-                at_start,
-                &CharacterDefinition::default(),
-            )
+            .find(input, preceding, env, at_start, &|c: char| c.to_string())
             .into_iter()
             .partition(|t| t.offset() == 0)
     }

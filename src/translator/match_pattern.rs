@@ -7,7 +7,7 @@ use crate::parser::{AnchoredRule, Attribute, CharacterClasses, Pattern, Patterns
 use crate::translator::effect::Environment;
 use crate::translator::regexp::{CompiledRegexp, Regexp};
 use crate::translator::translation::Translation;
-use crate::translator::{CharacterDefinition, ResolvedTranslation, TranslationStage};
+use crate::translator::{ResolvedTranslation, TranslationStage};
 
 /// The zero-width anchor liblouis' `^`/`$` boundary marker means on this side of a `match` rule
 /// -- see [`Pattern::Boundary`].
@@ -178,20 +178,18 @@ impl MatchPatterns {
     /// of `preceding`, no flag for the start of the input is needed.
     pub fn find(&self, input: &str, preceding: &str) -> Vec<ResolvedTranslation> {
         let env = Environment::new();
-        let definitions = CharacterDefinition::default();
+        let copy = |c: char| c.to_string();
         self.regexps
             .iter()
             .filter_map(|r| {
-                let found = r.main.find_anchored(input, &env, false, &definitions)?;
+                let found = r.main.find_anchored(input, &env, false, &copy)?;
                 match &r.pre {
                     // the weight counts the whole match, `pre` included, as in a
                     // single forward run
-                    Some(pre) => pre
-                        .find_anchored(preceding, &env, false, &definitions)
-                        .map(|p| {
-                            let weight = found.weight() + p.weight();
-                            found.with_weight(weight)
-                        }),
+                    Some(pre) => pre.find_anchored(preceding, &env, false, &copy).map(|p| {
+                        let weight = found.weight() + p.weight();
+                        found.with_weight(weight)
+                    }),
                     None => Some(found),
                 }
             })
